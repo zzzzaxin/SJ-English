@@ -6,6 +6,7 @@ tests/.edge-profile-*/
 # 本地密钥与配置（绝不提交）
 deploy/deploy.env
 deploy/webhook.secret
+deploy/.keys/
 .env
 
 # 依赖与系统杂项

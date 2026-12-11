@@ -66,9 +66,26 @@ Settings → Webhooks → Add webhook
 接收器只监听 `127.0.0.1:8099`，外部只能通过 nginx 的 `/github-webhook` 访问，并且必须带正确的 HMAC-SHA256 签名才会执行 `git pull`。
 日志：`journalctl -u stepup-webhook.service -n 50`
 
-**方式 3：GitHub Actions（服务器不暴露任何新端口给 GitHub 之外的来源）**
+**方式 3：GitHub Actions（本仓库已启用 `.github/workflows/deploy.yml`）**
 
-把 `.github/workflows/deploy.yml.example` 改名为 `deploy.yml`，按文件头注释添加 4 个 Secret 即可。适合服务器 22 端口只对 GitHub 开放的场景。
+GitHub 主动 SSH 到服务器执行 `git pull`，服务器不需要被 GitHub 之外的来源访问，推送后十几秒生效。需要两步：
+
+1. 把部署公钥装到服务器（在服务器上以 root 执行，替换 `公钥内容`）：
+
+   ```bash
+   install -d -m 700 ~/.ssh && echo '公钥内容' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && ssh-keygen -R 127.0.0.1 >/dev/null 2>&1; echo done
+   ```
+
+2. 在 GitHub 仓库 Settings → Secrets and variables → Actions → New repository secret，添加 4 个：
+
+   | Secret 名 | 值 |
+   | --- | --- |
+   | `DEPLOY_SSH_HOST` | 服务器地址，例如 `183.87.151.165` |
+   | `DEPLOY_SSH_USER` | `root` |
+   | `DEPLOY_SSH_KEY` | 部署**私钥**的完整内容（`-----BEGIN OPENSSH PRIVATE KEY-----` 开头） |
+   | `DEPLOY_PATH` | `/var/www/stepup-english` |
+
+之后每次 `git push`，Actions 会自动登录服务器拉取最新代码。运行记录在仓库 Actions 标签页，失败原因（连不上、目录不存在、非快进冲突）都能直接看到。
 
 ## 三、只想免费托管，不买服务器
 
