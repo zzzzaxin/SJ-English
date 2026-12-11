@@ -84,6 +84,10 @@ ${V6_LINE}
     root ${SITE_DIR};
     index index.html;
 
+    # 站点目录同时是 git 工作区：版本库元数据和部署脚本不对外暴露
+    location ~ /\.(git|github|gitattributes|gitignore) { return 404; }
+    location ^~ /deploy/ { return 404; }
+
     location = / { add_header Cache-Control "no-store"; }
     location ~* \.html\$ { add_header Cache-Control "no-store"; }
     location ~* \.(js|css|png|jpg|jpeg|webp|svg|woff2?)\$ {

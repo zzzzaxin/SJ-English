@@ -9,9 +9,10 @@
 | 仓库 | `https://github.com/zzzzaxin/SJ-English`（public，分支 `main`） |
 | 服务器 | 华为云 Debian 12，nginx 1.22.1，站点目录 `/var/www/stepup-english` |
 | 访问地址 | `http://183.87.151.165/`（80 端口已放行，外网实测 200） |
-| 自动更新 | 已启用 systemd 定时 `git pull --ff-only`，每 5 分钟一次，服务名 `stepup-pull.timer` |
+| 自动更新 | **GitHub Actions 已生效**（push 触发，十几秒上线）；同时保留 systemd 每 5 分钟 `git pull --ff-only` 兜底，服务名 `stepup-pull.timer` |
+| 站点加固 | nginx 已屏蔽 `/.git`、`/.github`、`/deploy/`（站点目录就是 git 工作区，避免部署脚本被公网读到） |
 | Actions Secrets | `DEPLOY_SSH_HOST` / `DEPLOY_SSH_USER` / `DEPLOY_SSH_KEY` / `DEPLOY_PATH` 四个已写入 |
-| 待你手动做 | 只有第二节「方式 3」的第 1 步：在网页上创建 `.github/workflows/deploy.yml`（fine-grained token 无权改动该目录） |
+| 已完成的手动步骤 | `.github/workflows/deploy.yml` 已在网页创建（fine-grained token 无权改动该目录，只能手建），4 个 Secrets 已写入并验证可用 |
 
 即时生效（推送后十几秒）与 5 分钟轮询可以共存。不想要轮询就关掉：
 
