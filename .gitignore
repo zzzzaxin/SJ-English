@@ -11,6 +11,7 @@ deploy/.keys/
 
 # 依赖与系统杂项
 node_modules/
+.pylibs/
 __pycache__/
 .DS_Store
 Thumbs.db
