@@ -66,17 +66,18 @@ Settings → Webhooks → Add webhook
 接收器只监听 `127.0.0.1:8099`，外部只能通过 nginx 的 `/github-webhook` 访问，并且必须带正确的 HMAC-SHA256 签名才会执行 `git pull`。
 日志：`journalctl -u stepup-webhook.service -n 50`
 
-**方式 3：GitHub Actions（本仓库已启用 `.github/workflows/deploy.yml`）**
+**方式 3：GitHub Actions（推荐，推送后十几秒生效）**
 
-GitHub 主动 SSH 到服务器执行 `git pull`，服务器不需要被 GitHub 之外的来源访问，推送后十几秒生效。需要两步：
+GitHub 主动 SSH 到服务器执行 `git pull`，服务器不需要被 GitHub 之外的来源访问。工作流模板是 `deploy/deploy-workflow.yml`，因为 fine-grained token 不允许改动 `.github/workflows/` 目录，需要在网页上手动创建一次：
 
-1. 把部署公钥装到服务器（在服务器上以 root 执行，替换 `公钥内容`）：
+1. 打开仓库 → **Actions** → **New workflow** → **set up a workflow yourself** → 文件名保持 `deploy.yml` → 把 `deploy/deploy-workflow.yml` 的内容整段粘进去 → **Commit changes**。
+2. 把部署公钥装到服务器（root 执行一次，替换 `公钥内容`）：
 
    ```bash
-   install -d -m 700 ~/.ssh && echo '公钥内容' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && ssh-keygen -R 127.0.0.1 >/dev/null 2>&1; echo done
+   install -d -m 700 ~/.ssh && echo '公钥内容' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && echo OK
    ```
 
-2. 在 GitHub 仓库 Settings → Secrets and variables → Actions → New repository secret，添加 4 个：
+3. 仓库 Settings → Secrets and variables → Actions → New repository secret，添加 4 个：
 
    | Secret 名 | 值 |
    | --- | --- |

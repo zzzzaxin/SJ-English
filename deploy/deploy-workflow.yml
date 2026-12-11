@@ -1,14 +1,15 @@
-# 推送 main 分支后，GitHub Actions 用 SSH 登录服务器执行 git pull，实现「提交代码 → 服务器自动更新」。
+# 拾级英语 · GitHub Actions 推送部署
+# 用法：在 GitHub 仓库网页上 Actions → New workflow → set a security mask / 直接 "set up a workflow yourself"，
+# 文件名填 deploy.yml，把本文件全部内容粘贴进去，Commit。
+# （fine-grained token 不允许改动 .github/workflows/ 目录，所以这份模板放在 deploy/ 下由你手动创建一次。）
+#
 # 前置条件（详见 DEPLOY.md 第二节「方式 3」）：
 #   1. 部署公钥已写入服务器 ~/.ssh/authorized_keys
 #   2. 仓库 Settings -> Secrets and variables -> Actions 里添加：
 #      DEPLOY_SSH_HOST   服务器地址，例如 183.87.151.165
 #      DEPLOY_SSH_USER   ssh 用户，例如 root
-#      DEPLOY_SSH_KEY    部署私钥内容（不要用日常使用的私钥）
+#      DEPLOY_SSH_KEY    部署私钥内容（-----BEGIN OPENSSH PRIVATE KEY----- 开头）
 #      DEPLOY_PATH       站点目录，例如 /var/www/stepup-english
-# 生成部署专用密钥：
-#   ssh-keygen -t ed25519 -f stepup_deploy -N '' -C "stepup-deploy"
-#   cat stepup_deploy.pub | ssh root@服务器 "install -d -m 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
 name: Deploy to server
 
 on:
