@@ -2,7 +2,9 @@
   'use strict';
 
   const DATA = window.EnglishData;
-  const STORAGE_KEY = 'stepup-english-v1';
+  const STORAGE_KEY = 'stepup-english-v1'; // 仅用于升级前的数据迁移
+  const USER_INDEX_KEY = '{{SECRET_l9f7b6t4}}';
+  const USER_STORAGE_PREFIX = 'stepup-english-v1:user:';
   const LEVEL_ORDER = ['A1', 'A2', 'B1'];
   const TASK_META = {
     vocabulary: { title: '词汇与词形', icon: 'book', color: '', minutes: 7, description: '5 个核心词 · 词性与词族辨析' },
@@ -169,12 +171,51 @@
     };
   }
 
-  function loadState() {
-    try { return normalizeState(JSON.parse(localStorage.getItem(STORAGE_KEY))); }
-    catch (error) { return defaultState(); }
+  function cleanUserName(value) {
+    return String(value ?? '').normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g, '').trim().replace(/\s+/g, ' ').slice(0, 24);
   }
 
-  let state = loadState();
+  function userIdentity(name) { return cleanUserName(name).toLocaleLowerCase(); }
+  function userStorageKey(id) { return `${USER_STORAGE_PREFIX}${id}`; }
+
+  function normalizeUserIndex(raw) {
+    const result = { version: 1, activeUserId: null, users: [] };
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.users)) return result;
+    const ids = new Set(), names = new Set();
+    raw.users.slice(0, 100).forEach(item => {
+      const name = cleanUserName(item && item.name);
+      const id = item && typeof item.id === 'string' && /^[\w-]{8,80}$/.test(item.id) ? item.id : '';
+      if (!id || !name || ids.has(id) || names.has(userIdentity(name))) return;
+      ids.add(id); names.add(userIdentity(name));
+      result.users.push({ id, name, createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(), lastUsedAt: typeof item.lastUsedAt === 'string' ? item.lastUsedAt : null });
+    });
+    result.activeUserId = result.users.some(user => user.id === raw.activeUserId) ? raw.activeUserId : null;
+    return result;
+  }
+
+  function loadUserIndex() {
+    try { return normalizeUserIndex(JSON.parse(localStorage.getItem(USER_INDEX_KEY))); }
+    catch (error) { return normalizeUserIndex(null); }
+  }
+
+  function saveUserIndex() {
+    try { localStorage.setItem(USER_INDEX_KEY, JSON.stringify(userIndex)); return true; }
+    catch (error) { toast('无法保存用户列表：浏览器存储空间不可用', 'alert'); return false; }
+  }
+
+  function makeUser(name) {
+    const id = window.crypto && typeof window.crypto.randomUUID === 'function' ? window.crypto.randomUUID() : `user-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    return { id, name, createdAt: new Date().toISOString(), lastUsedAt: null };
+  }
+
+  let userIndex = loadUserIndex();
+  let activeUser = userIndex.users.find(user => user.id === userIndex.activeUserId) || null;
+  let state = null;
+  if (activeUser) {
+    try { state = normalizeState(JSON.parse(localStorage.getItem(userStorageKey(activeUser.id)))); }
+    catch (error) { state = defaultState(); }
+    state.profile.name = activeUser.name;
+  }
   let currentView = 'today';
   let session = null;
   let confirmCallback = null;
@@ -183,13 +224,88 @@
   let mistakeFilter = 'active';
 
   function saveState() {
+    if (!activeUser || !state) return false;
+    state.profile.name = activeUser.name;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(userStorageKey(activeUser.id), JSON.stringify(state));
       return true;
     } catch (error) {
       toast('保存失败：浏览器存储空间不可用', 'alert');
       return false;
     }
+  }
+
+  function renderSavedUsers() {
+    const container = document.getElementById('saved-users');
+    const users = [...userIndex.users].sort((a, b) => String(b.lastUsedAt).localeCompare(String(a.lastUsedAt)));
+    container.innerHTML = users.length ? `<h3>此浏览器中的用户</h3><div class="saved-user-list">${users.map(user => `<button type="button" class="saved-user ${activeUser && activeUser.id === user.id ? 'active' : ''}" data-user-id="${escapeHTML(user.id)}"><span class="user-avatar" aria-hidden="true">${escapeHTML([...user.name][0].toUpperCase())}</span><span>${escapeHTML(user.name)}${activeUser && activeUser.id === user.id ? '<small>当前用户</small>' : ''}</span>${icon('arrow')}</button>`).join('')}</div>` : '';
+  }
+
+  function openUserGate() {
+    closeConfirm(); closeModal();
+    document.getElementById('user-title').textContent = activeUser ? '切换学习用户' : '你是谁？';
+    document.getElementById('user-description').textContent = activeUser ? '选择已有用户，或输入新用户名创建独立档案。当前用户的记录已保存。' : '输入用户名，加载属于你的学习记录。新用户名会自动创建档案，无需密码。';
+    document.getElementById('cancel-switch').hidden = !activeUser;
+    document.getElementById('user-error').hidden = true;
+    document.getElementById('user-name').value = '';
+    renderSavedUsers();
+    document.getElementById('user-modal').hidden = false;
+    document.querySelector('.app-shell').inert = true;
+    document.body.classList.add('modal-open', 'user-locked');
+    setTimeout(() => document.getElementById('user-name').focus(), 0);
+  }
+
+  function closeUserGate() {
+    if (!activeUser) return;
+    document.getElementById('user-modal').hidden = true;
+    document.querySelector('.app-shell').inert = false;
+    document.body.classList.remove('user-locked');
+    if (document.getElementById('task-modal').hidden && document.getElementById('confirm-modal').hidden) document.body.classList.remove('modal-open');
+  }
+
+  function enterUser(value) {
+    const name = cleanUserName(value);
+    const error = document.getElementById('user-error');
+    if (!name) { error.textContent = '请输入用户名。'; error.hidden = false; return; }
+    let user = userIndex.users.find(item => userIdentity(item.name) === userIdentity(name));
+    const isNew = !user;
+    let legacyRaw = null;
+    if (isNew) {
+      user = makeUser(name);
+      if (userIndex.users.length === 0) {
+        try { legacyRaw = localStorage.getItem(STORAGE_KEY); } catch (error) { legacyRaw = null; }
+      }
+      userIndex.users.push(user);
+    }
+    if (activeUser && activeUser.id !== user.id) saveState();
+    activeUser = user;
+    activeUser.lastUsedAt = new Date().toISOString();
+    userIndex.activeUserId = user.id;
+    if (!saveUserIndex()) return;
+    let stored = null;
+    try { stored = localStorage.getItem(userStorageKey(user.id)); } catch (error) { stored = null; }
+    if (stored !== null) {
+      try { state = normalizeState(JSON.parse(stored)); } catch (error) { state = defaultState(); }
+    } else {
+      try { state = normalizeState(legacyRaw ? JSON.parse(legacyRaw) : null); } catch (error) { state = defaultState(); }
+    }
+    state.profile.name = user.name;
+    if (!saveState()) return;
+    if (legacyRaw !== null) { try { localStorage.removeItem(STORAGE_KEY); } catch (error) { /* 迁移后的用户副本已安全保存 */ } }
+    session = null;
+    currentView = 'today';
+    history.replaceState(null, '', '#today');
+    closeUserGate();
+    render();
+    toast(isNew ? `${legacyRaw !== null ? '已继承原有学习记录，' : '已创建新档案，'}欢迎，${user.name}` : `已加载 ${user.name} 的学习记录`);
+  }
+
+  function renderUserChrome() {
+    if (!activeUser) return;
+    const initial = escapeHTML([...activeUser.name][0].toUpperCase());
+    document.getElementById('sidebar-user').innerHTML = `<span class="user-avatar" aria-hidden="true">${initial}</span><span><small>当前用户</small><strong>${escapeHTML(activeUser.name)}</strong></span>${icon('refresh')}`;
+    const mobile = document.getElementById('mobile-user');
+    mobile.innerHTML = `<span class="user-avatar" aria-hidden="true">${initial}</span><span>${escapeHTML(activeUser.name)}</span>`;
   }
 
   function validCompletion(task) {
@@ -464,9 +580,9 @@
 
   function renderSettings() {
     return `${pageHead('PREFERENCES', '让计划适合你', '等级始终可以手动修改；自动进化只会根据评估调整基准。')}
-      <div class="settings-grid"><section class="panel"><h2>学习偏好</h2><p>所有修改会立即保存在当前浏览器。</p><div class="setting-row"><div><h3>怎么称呼你</h3><p>显示在今日学习页面。</p></div><div class="setting-control"><input class="text-input" id="profile-name" maxlength="30" value="${escapeHTML(state.profile.name)}" aria-label="昵称"></div></div><div class="setting-row"><div><h3>基准等级</h3><p>A2 适合当前“认得不少，词形与发音不稳”的状态。</p></div><div class="setting-control"><select class="select" id="base-level" aria-label="基准等级">${LEVEL_ORDER.map(level => `<option value="${level}" ${state.profile.baseLevel === level ? 'selected' : ''}>${level} · ${levelInfo(level).label || levelInfo(level).name || ''}</option>`).join('')}</select></div></div><div class="setting-row"><div><h3>等级调整方式</h3><p>日常任务微调始终开启；这里控制评估后是否自动修改基准。</p></div><div class="setting-control"><div class="segmented"><button data-mode="auto" class="${state.profile.mode === 'auto' ? 'active' : ''}">自动进化</button><button data-mode="manual" class="${state.profile.mode === 'manual' ? 'active' : ''}">手动调整</button></div></div></div></section>
-      <section class="panel"><h2>备份与迁移</h2><p>记录只存于本机浏览器。换浏览器或清理数据前，请先导出备份。</p><div class="data-actions"><button class="button button-secondary" data-action="export">${icon('download')} 导出学习数据</button><button class="button button-secondary" data-action="import">${icon('upload')} 导入备份</button></div></section>
-      <section class="panel danger-zone"><h2>重新开始</h2><p>清除本网站在此浏览器中的打卡、评估、日记和词汇状态。学习资料不会删除。</p><button class="button button-danger" data-action="reset">${icon('trash')} 清除全部学习记录</button></section></div>`;
+      <div class="settings-grid"><section class="panel"><h2>学习偏好</h2><p>所有修改只保存在当前用户「${escapeHTML(activeUser.name)}」的档案中。</p><div class="setting-row"><div><h3>当前用户</h3><p>切换后加载另一份独立学习记录。</p></div><div class="setting-control"><button class="button button-secondary" data-action="switch-user">${icon('refresh')} 切换用户</button></div></div><div class="setting-row"><div><h3>基准等级</h3><p>A2 适合当前“认得不少，词形与发音不稳”的状态。</p></div><div class="setting-control"><select class="select" id="base-level" aria-label="基准等级">${LEVEL_ORDER.map(level => `<option value="${level}" ${state.profile.baseLevel === level ? 'selected' : ''}>${level} · ${levelInfo(level).label || levelInfo(level).name || ''}</option>`).join('')}</select></div></div><div class="setting-row"><div><h3>等级调整方式</h3><p>日常任务微调始终开启；这里控制评估后是否自动修改基准。</p></div><div class="setting-control"><div class="segmented"><button data-mode="auto" class="${state.profile.mode === 'auto' ? 'active' : ''}">自动进化</button><button data-mode="manual" class="${state.profile.mode === 'manual' ? 'active' : ''}">手动调整</button></div></div></div></section>
+      <section class="panel"><h2>备份与迁移</h2><p>记录只存于本机浏览器。换浏览器或清理数据前，请先导出备份。</p><div class="data-actions"><button class="button button-secondary" data-action="export">${icon('download')} 导出当前用户数据</button><button class="button button-secondary" data-action="import">${icon('upload')} 导入到当前用户</button></div></section>
+      <section class="panel danger-zone"><h2>重新开始</h2><p>只清除当前用户「${escapeHTML(activeUser.name)}」的打卡、评估、日记和词汇状态，其他用户与学习资料不受影响。</p><button class="button button-danger" data-action="reset">${icon('trash')} 清除当前用户记录</button></section></div>`;
   }
 
   function renderSources() {
@@ -476,7 +592,9 @@
   }
 
   function render() {
+    if (!activeUser || !state) { openUserGate(); return; }
     if (!DATA) { document.getElementById('main-content').innerHTML = '<div class="empty-state"><h3>学习数据加载失败</h3><p>请确认 data.js 与 index.html 位于同一文件夹。</p></div>'; return; }
+    renderUserChrome();
     document.querySelectorAll('[data-icon]').forEach(element => { element.innerHTML = icon(element.dataset.icon); });
     const views = { today: renderToday, vocabulary: renderVocabulary, assessment: renderAssessment, mistakes: renderMistakes, progress: renderProgress, settings: renderSettings, sources: renderSources };
     currentView = views[currentView] ? currentView : 'today';
@@ -756,10 +874,10 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `stepup-english-backup-${localDate()}.json`;
+    link.download = `stepup-english-${activeUser.name.replace(/[^\p{L}\p{N}_-]/gu, '_')}-${localDate()}.json`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('学习数据已导出');
+    toast(`已导出 ${activeUser.name} 的学习数据`);
   }
 
   function handleImport(file) {
@@ -771,7 +889,7 @@
         if (!parsed || parsed.version !== 1 || !parsed.profile || typeof parsed.profile !== 'object' || !parsed.records || typeof parsed.records !== 'object' || Array.isArray(parsed.records)) throw new Error('invalid');
         if (Object.values(parsed.records).some(record => !record || typeof record !== 'object' || Array.isArray(record) || !record.tasks || typeof record.tasks !== 'object' || Array.isArray(record.tasks))) throw new Error('invalid');
         if (parsed.assessments !== undefined && !Array.isArray(parsed.assessments)) throw new Error('invalid');
-        showConfirm('导入这份备份？', '当前浏览器里的学习记录会被备份内容替换。建议先导出当前数据。', () => {
+        showConfirm('导入这份备份？', `当前用户「${activeUser.name}」的学习记录会被备份内容替换，其他用户不受影响。建议先导出当前数据。`, () => {
           const previous = state;
           state = normalizeState(parsed);
           if (!saveState()) { state = previous; return; }
@@ -785,6 +903,16 @@
   }
 
   function handleClick(event) {
+    const savedUser = event.target.closest('[data-user-id]');
+    if (savedUser) {
+      const user = userIndex.users.find(item => item.id === savedUser.dataset.userId);
+      if (user) enterUser(user.name);
+      return;
+    }
+    const userAction = event.target.closest('[data-action]');
+    if (userAction && userAction.dataset.action === 'switch-user') { openUserGate(); return; }
+    if (userAction && userAction.dataset.action === 'cancel-switch') { closeUserGate(); return; }
+    if (!activeUser || !state) return;
     const viewButton = event.target.closest('[data-view]');
     if (viewButton) { closeModal(); navigate(viewButton.dataset.view); return; }
     const taskButton = event.target.closest('[data-task]');
@@ -838,7 +966,7 @@
     if (action === 'finish-journal') finishTask();
     if (action === 'export') exportData();
     if (action === 'import') document.getElementById('import-file').click();
-    if (action === 'reset') showConfirm('清除全部学习记录？', '此操作无法撤销。打卡、评估、错题、日记和词汇状态都会被清除，建议先导出备份。', () => { state = defaultState(); saveState(); closeConfirm(); navigate('today'); toast('已重新开始'); }, '全部清除');
+    if (action === 'reset') showConfirm('清除当前用户的学习记录？', `此操作无法撤销。用户「${activeUser.name}」的打卡、评估、错题、日记和词汇状态都会被清除，其他用户不受影响。建议先导出备份。`, () => { state = defaultState(); saveState(); closeConfirm(); navigate('today'); toast('当前用户已重新开始'); }, '清除当前用户');
   }
 
   function handleChange(event) {
@@ -864,10 +992,11 @@
       if (event.target.id === 'vocab-search') { vocabFilter.query = event.target.value; render(); const input = document.getElementById('vocab-search'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
       if (event.target.id === 'journal-text') updateJournalProgress(event.target.value);
     });
-    document.getElementById('profile-name') && document.getElementById('profile-name').addEventListener('change', () => {});
-    document.addEventListener('focusout', event => {
-      if (event.target.id === 'profile-name') { state.profile.name = event.target.value.trim().slice(0, 30) || '学习者'; saveState(); }
+    document.getElementById('user-form').addEventListener('submit', event => {
+      event.preventDefault();
+      enterUser(document.getElementById('user-name').value);
     });
+    document.getElementById('user-name').addEventListener('input', () => { document.getElementById('user-error').hidden = true; });
     document.getElementById('mobile-menu').addEventListener('click', event => {
       const sidebar = document.querySelector('.sidebar');
       const open = sidebar.classList.toggle('open');
@@ -879,9 +1008,11 @@
     document.getElementById('task-modal').addEventListener('click', event => { if (event.target.id === 'task-modal') closeModal(); });
     document.getElementById('confirm-modal').addEventListener('click', event => { if (event.target.id === 'confirm-modal') closeConfirm(); });
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape') { if (!document.getElementById('confirm-modal').hidden) closeConfirm(); else if (!document.getElementById('task-modal').hidden) closeModal(); }
+      if (!document.getElementById('user-modal').hidden) {
+        if (event.key === 'Escape' && activeUser) { event.preventDefault(); closeUserGate(); }
+      } else if (event.key === 'Escape') { if (!document.getElementById('confirm-modal').hidden) closeConfirm(); else if (!document.getElementById('task-modal').hidden) closeModal(); }
       if (event.key === 'Tab') {
-        const modal = !document.getElementById('confirm-modal').hidden ? document.getElementById('confirm-modal') : !document.getElementById('task-modal').hidden ? document.getElementById('task-modal') : null;
+        const modal = !document.getElementById('user-modal').hidden ? document.getElementById('user-modal') : !document.getElementById('confirm-modal').hidden ? document.getElementById('confirm-modal') : !document.getElementById('task-modal').hidden ? document.getElementById('task-modal') : null;
         if (!modal) return;
         const focusable = [...modal.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(element => element.offsetParent !== null);
         if (!focusable.length) return;

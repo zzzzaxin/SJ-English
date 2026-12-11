@@ -1,5 +1,6 @@
 # 浏览器测试产物
 tests/.edge-profile-*/
+tests/user-*.png
 .edge*/
 *.log
 
