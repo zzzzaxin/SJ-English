@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="拾级英语：有反馈、会进化的每日英语学习计划。">
+  <title>拾级英语 · StepUp English</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <a class="brand" href="#today" aria-label="拾级英语首页">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span><strong>拾级英语</strong><small>STEP UP, DAILY.</small></span>
+      </a>
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="today"><span data-icon="home"></span>今日学习</button>
+        <button class="nav-item" data-view="vocabulary"><span data-icon="book"></span>词汇词族</button>
+        <button class="nav-item" data-view="assessment"><span data-icon="chart"></span>阶段评估</button>
+        <button class="nav-item" data-view="mistakes"><span data-icon="refresh"></span>错题复习</button>
+        <button class="nav-item" data-view="progress"><span data-icon="calendar"></span>学习记录</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="level-card" id="sidebar-level"></div>
+        <button class="nav-item" data-view="settings"><span data-icon="settings"></span>学习设置</button>
+        <button class="nav-item" data-view="sources"><span data-icon="link"></span>内容来源</button>
+      </div>
+    </aside>
+
+    <header class="mobile-header">
+      <a class="brand" href="#today"><span class="brand-mark">S</span><strong>拾级英语</strong></a>
+      <button class="icon-button" id="mobile-menu" aria-label="打开导航" aria-expanded="false"><span data-icon="menu"></span></button>
+    </header>
+
+    <main class="main-content" id="main-content" tabindex="-1"></main>
+  </div>
+
+  <div class="modal-backdrop" id="task-modal" hidden>
+    <section class="modal task-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <header class="modal-header">
+        <div><span class="eyebrow" id="modal-eyebrow"></span><h2 id="modal-title"></h2></div>
+        <button class="icon-button" data-close-modal aria-label="关闭任务"><span data-icon="close"></span></button>
+      </header>
+      <div class="modal-progress" id="modal-progress"></div>
+      <div class="modal-body" id="modal-body"></div>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="confirm-modal" hidden>
+    <section class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div class="confirm-icon"><span data-icon="alert"></span></div>
+      <h2 id="confirm-title">确认操作</h2>
+      <p id="confirm-message"></p>
+      <div class="confirm-actions">
+        <button class="button button-secondary" id="confirm-cancel">取消</button>
+        <button class="button button-danger" id="confirm-ok">确认</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <input type="file" id="import-file" accept="application/json,.json" hidden>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

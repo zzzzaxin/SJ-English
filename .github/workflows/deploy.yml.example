@@ -1,0 +1,40 @@
+# 可选方案：用 GitHub Actions 推送时自动部署到服务器（秒级，服务器不需要被 GitHub 访问）
+# 启用方法：把本文件改名为 deploy.yml，并在仓库 Settings -> Secrets and variables -> Actions 里添加：
+#   DEPLOY_SSH_HOST   服务器地址，例如 183.87.151.165
+#   DEPLOY_SSH_USER   ssh 用户，例如 root
+#   DEPLOY_SSH_KEY    仅用于部署的私钥内容（在服务器 authorized_keys 里放对应公钥）
+#   DEPLOY_PATH       站点目录，例如 /var/www/stepup-english
+# 生成部署专用密钥（不要用日常使用的私钥）：
+#   ssh-keygen -t ed25519 -f stepup_deploy -C "stepup-deploy"
+#   cat stepup_deploy.pub | ssh root@服务器 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+name: Deploy to server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pull latest code on the server
+        env:
+          SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SITE_DIR: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
+            "set -e; git -C '$SITE_DIR' pull --ff-only origin main; chmod -R a+rX '$SITE_DIR'"
+          rm -f ~/.ssh/id_deploy
