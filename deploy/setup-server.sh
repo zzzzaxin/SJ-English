@@ -69,10 +69,16 @@ else
   NGINX_SITE=/etc/nginx/conf.d/stepup-english.conf
   NGINX_LINK="$NGINX_SITE"
 fi
+# 没有 IPv6 的机器写 listen [::]:80 会导致 nginx 绑定失败
+if ip -6 route get 2001:4860:4860::8888 >/dev/null 2>&1; then
+  V6_LINE="    listen [::]:${LISTEN_PORT} default_server;"
+else
+  V6_LINE=""
+fi
 cat > "$NGINX_SITE" <<EOF
 server {
     listen ${LISTEN_PORT} default_server;
-    listen [::]:${LISTEN_PORT} default_server;
+${V6_LINE}
     server_name _;
 
     root ${SITE_DIR};
