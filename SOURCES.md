@@ -52,6 +52,10 @@
    <https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis>  
    用于了解浏览器语音合成接口及兼容性边界。若页面提供“朗读”功能，声音来自用户浏览器、操作系统和已安装语音，不是本站录制的真人发音。
 
+9. **ECDICT：开源英汉词典数据库（MIT）**  
+   <https://github.com/skywind3000/ECDICT>  
+   `datasets/cet4.json` 取自 ECDICT（`stardict.csv`）中带有四级标签的常用词条，使用 `word`、`translation`、`phonetic` 和 `exchange` 字段，共 3849 词，由仓库内 `tools/build_cet4.js` 生成。原始许可文本随词库放在 `datasets/ECDICT-LICENSE.txt`。本功能不使用 ECDICT 的例句或商业词典版权内容；生成词族练习时只做格式转换。该扩展词库不等同于官方四级考试大纲或完整 CEFR 课程。
+
 ## 3. 链接核验记录（2026-12-11）
 
 使用网页搜索/抓取工具尝试访问关键入口。Project Gutenberg 首页及其版权说明页、MDN SpeechSynthesis 文档均返回 HTTP 200，可读取页面标题和相关说明；CEFR Companion Volume 的 PDF 地址能够获取，但抓取工具不支持解析 `application/pdf`，因此只核验了资源响应，未声称读取 PDF 正文。
@@ -60,7 +64,7 @@ Council of Europe 页面、Cambridge Dictionary、Merriam-Webster 和 British Co
 
 ## 4. 原创、版权与商标边界
 
-- 本站短文、译文、例句、练习题、选项和答案解析均为本项目原创内容。权威站点用于事实和语言知识的人工核对，不是文章正文来源。
+- 站内核心短文、译文、例句、练习题、选项和答案解析均为本项目原创内容；`datasets/cet4.json` 是明确标注来源和 MIT 许可的例外。权威站点用于事实和语言知识的人工核对，不是核心文章正文来源。
 - 单词、语法规则、音标和一般语言事实本身不等于可自由复制整部词典。维护者不得批量抓取、重建或复制词典的释义、例句、音频、图片、排版和其他表达性内容。
 - 所有第三方名称、徽标与商标归各自权利人。文本中提及机构名称仅为注明参考来源，不暗示隶属、赞助、认证或背书。
 - 若未来从 Project Gutenberg 或其他来源引入文章，必须逐条记录作者、版本、原始链接、版权/公共领域依据、许可和改动，并确认使用地区的法律状态；“网站可访问”不等于“内容可再分发”。

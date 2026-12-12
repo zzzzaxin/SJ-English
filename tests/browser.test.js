@@ -77,8 +77,9 @@ async function run() {
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: `file:///${path.join(root, 'index.html').replace(/\\/g, '/')}` });
-  await waitFor(async () => evaluate('!!window.StepUp && document.querySelectorAll(".task-card").length === 5'));
-  await evaluate(`localStorage.removeItem('stepup-english-v1'); location.reload();`);
+  await waitFor(async () => evaluate('!!window.StepUp && !document.getElementById("user-modal").hidden'));
+  await evaluate(`document.getElementById('user-name').value='Browser Tester'`);
+  await click('#user-form button[type="submit"]');
   await waitFor(async () => evaluate('!!window.StepUp && document.querySelectorAll(".task-card").length === 5'));
 
   const content = await evaluate(`({levels:EnglishData.LEVELS.length,vocab:EnglishData.VOCABULARY.length,grammar:EnglishData.GRAMMAR.length,readings:EnglishData.READINGS.length,assessments:EnglishData.ASSESSMENTS.length,sources:EnglishData.SOURCES.length})`);

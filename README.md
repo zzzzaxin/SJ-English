@@ -22,6 +22,14 @@ python -m http.server 8080
 - 旧版本的单用户学习记录会由第一位新用户继承；第二位用户从空白档案开始。
 - 这是**同一浏览器内的数据隔离**，不是跨设备云同步或安全登录。不同浏览器/设备不会自动共享记录，共用电脑的人也能看到本机用户名列表，请勿保存隐私内容。
 
+## 扩展词库与数据导入
+
+- 在「词汇词族」中可以一键载入 **CET4（大学英语四级）**词库。词条、释义、音标和词形来自 MIT 许可的 ECDICT；首次载入会读取站内 `datasets/cet4.json`，载入后存入当前用户的本地档案。直接以 `file://` 打开时浏览器可能阻止此功能，请使用上面的本地 HTTP 服务或在线网址。
+- 支持导入本地 **CSV / TSV / JSON**（最大 12MB、每套最多 6000 有效词），文件仅在浏览器解析，不会上传。CSV 建议表头：`word,translation,phonetic,pos,exchange`；其中 `exchange` 使用 ECDICT 格式，如 `p:went/d:gone/i:going/3:goes`。JSON 可以是单词对象数组，或 `{ "words": [...] }`。
+- 切换当前词库会改变**次日起的每日词汇与发音练习**；语法、阅读和 CEFR 阶段评估继续使用经过人工编写与审核的内置内容，避免把简单词库包装成完整考试课程。
+- 导入词库的掌握状态、词库列表与其他学习记录一起按用户隔离，并随该用户 JSON 备份导出。删除词库会同时删除该词库的掌握状态。
+- 每个用户最多 10 套导入词库、总计最多 12000 个有效词条；浏览器的 localStorage 容量有限，更大的词库请拆分使用。
+
 ## 每日学习
 
 每天生成 5 项任务，约 31 分钟：
@@ -78,16 +86,25 @@ python -m http.server 8080
 - `styles.css`：响应式界面样式。
 - `app.js`：任务、打卡、评估、自适应、词汇状态、备份等逻辑。
 - `data.js`：分级词汇、词族、语法、原创阅读、评估题与来源。
+- `datasets/cet4.json`：CET4 词库（3849 词，由 ECDICT 生成，MIT 许可，见 `datasets/ECDICT-LICENSE.txt`）。
+- `tools/download_ecdict.js`、`tools/build_cet4.js`：重新生成 CET4 词库的下载与转换脚本。
 - `SOURCES.md`：参考来源、原创范围与版权说明。
 - `DEPLOY.md`：GitHub 版本管理、nginx 部署与「推送后服务器自动更新」三种方案。
 - `deploy/setup-server.sh`：服务器一键部署脚本（克隆仓库、配置 nginx、安装自动更新）。
 - `deploy/webhook-server.js`：可选的 GitHub Webhook 接收器，实现秒级自动更新。
 - `tests/browser.test.js`：使用本机 Edge 的端到端验收测试（需 Node 22+）。
+- `tests/datasets.test.js`：词库载入与导入的端到端验收（需本机 Edge）。
+- `tests/datasets.unit.test.js`：不依赖浏览器的纯 Node 逻辑测试（CSV/TSV/JSON 解析、词形变化、CET4 归一化），适合在无法启动浏览器的环境里跑。
 
 ## 验收测试
 
 ```powershell
+# 纯逻辑测试，任何装了 Node 22+ 的机器都能跑
+node tests/datasets.unit.test.js
+
+# 依赖本机 Edge 的端到端测试
 node tests/browser.test.js
+node tests/datasets.test.js
 ```
 
 测试覆盖五项任务、自动打卡、日常难度微调、阶段评估、评估计时器隔离、错题自动收录与随机复习、连续答对掌握、备份数据清洗、词汇搜索、设置与移动端布局，并生成 `preview.png` 和 `preview-mobile.png`。测试使用独立浏览器配置，不会修改你日常打开网站时的学习记录。

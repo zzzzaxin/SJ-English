@@ -81,8 +81,58 @@
       assessments: [],
       wordStatus: {},
       journals: {},
-      mistakes: []
+      mistakes: [],
+      datasets: [],
+      activeDataset: 'core'
     };
+  }
+
+  function exchangeToFamily(exchange) {
+    const labels = { p: '过去式', d: '过去分词', i: '现在分词', '3': '第三人称单数', r: '比较级', t: '最高级', s: '复数' };
+    return String(exchange || '').split('/').map(part => {
+      const [key, ...rest] = part.split(':');
+      const word = rest.join(':').trim();
+      return labels[key] && /^[A-Za-z][A-Za-z' -]{0,79}$/.test(word) ? { word, pos: labels[key], meaning: labels[key] } : null;
+    }).filter(Boolean).slice(0, 12);
+  }
+
+  function normalizeWordRecord(raw, datasetId, index) {
+    if (!raw || typeof raw !== 'object') return null;
+    const text = (value, limit) => typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, limit) : '';
+    const word = text(raw.word, 80).replace(/\s+/g, ' ');
+    const meaning = text(raw.meaning || raw.translation || raw.definition, 500);
+    if (!word || !/[A-Za-z]/.test(word) || !meaning) return null;
+    const family = Array.isArray(raw.family) ? raw.family.slice(0, 12).map(item => item && typeof item === 'object' ? {
+      word: text(item.word, 80), pos: text(item.pos, 40), meaning: text(item.meaning, 100)
+    } : null).filter(item => item && item.word) : exchangeToFamily(raw.exchange);
+    return {
+      id: `${datasetId}-${index}`,
+      level: LEVEL_ORDER.includes(raw.level) ? raw.level : 'B1',
+      word, meaning,
+      ipa: text(raw.ipa || raw.phonetic, 120),
+      pos: text(raw.pos, 80),
+      family,
+      example: text(raw.example, 500),
+      exampleZh: text(raw.exampleZh, 500),
+      tip: text(raw.tip, 500)
+    };
+  }
+
+  function normalizeDatasets(raw) {
+    const result = [], ids = new Set();
+    let remaining = 12000;
+    if (!Array.isArray(raw)) return result;
+    raw.slice(0, 10).forEach((item, datasetIndex) => {
+      if (!item || typeof item !== 'object' || !Array.isArray(item.words)) return;
+      const id = typeof item.id === 'string' && /^[\w-]{1,60}$/.test(item.id) ? item.id : `dataset-${datasetIndex}`;
+      const name = typeof item.name === 'string' ? item.name.trim().slice(0, 60) : '';
+      if (!name || ids.has(id)) return;
+      const words = item.words.slice(0, Math.min(6000, remaining)).map((word, index) => normalizeWordRecord(word, id, index)).filter(Boolean);
+      if (words.length < 4) return;
+      ids.add(id); remaining -= words.length;
+      result.push({ id, name, level: LEVEL_ORDER.includes(item.level) ? item.level : 'B1', source: String(item.source || '用户导入').slice(0, 120), words });
+    });
+    return result;
   }
 
   function normalizeState(raw) {
@@ -119,7 +169,7 @@
     })) : [];
     const wordStatus = {};
     if (raw.wordStatus && typeof raw.wordStatus === 'object' && !Array.isArray(raw.wordStatus)) {
-      Object.entries(raw.wordStatus).slice(0, 1000).forEach(([id, value]) => {
+      Object.entries(raw.wordStatus).slice(0, 20000).forEach(([id, value]) => {
         if (/^[\w-]{1,80}$/.test(id) && ['learning', 'mastered'].includes(value)) wordStatus[id] = value;
       });
     }
@@ -130,6 +180,7 @@
       });
     }
     const mistakes = [];
+    const datasets = normalizeDatasets(raw.datasets);
     if (Array.isArray(raw.mistakes)) {
       raw.mistakes.slice(0, 1000).forEach(item => {
         const question = item && item.question;
@@ -167,7 +218,8 @@
         startDate: safeDate(profile.startDate, base.profile.startDate),
         lastAssessmentDate: safeDate(profile.lastAssessmentDate)
       },
-      records, assessments, wordStatus, journals, mistakes
+      records, assessments, wordStatus, journals, mistakes, datasets,
+      activeDataset: datasets.some(item => item.id === raw.activeDataset) ? raw.activeDataset : 'core'
     };
   }
 
@@ -220,7 +272,7 @@
   let session = null;
   let confirmCallback = null;
   let lastFocusedElement = null;
-  let vocabFilter = { level: 'all', query: '' };
+  let vocabFilter = { level: 'all', query: '', limit: 100 };
   let mistakeFilter = 'active';
 
   function saveState() {
@@ -392,8 +444,9 @@
   }
 
   function buildVocabQuestions(level, date) {
-    const source = DATA.VOCABULARY.filter(item => item.level === level);
+    const source = getVocabularySource(level);
     const words = shuffled(source, `${date}-${level}-vocab`).slice(0, Math.min(5, source.length));
+    const compactMeaning = value => (String(value).split(/\r?\n/).find(line => line.trim()) || String(value)).trim().slice(0, 100);
     return words.map((word, index) => {
       const family = word.family && word.family[0];
       if (family && index % 2 === 0) {
@@ -406,10 +459,10 @@
           explanation: `${word.word} → ${word.family.map(item => `${item.word} (${item.pos})`).join(' → ')}。${word.tip || ''}`
         };
       }
-      const options = uniqueOptions(word.meaning, source.filter(item => item.id !== word.id).map(item => item.meaning), `${word.id}-meaning`);
+      const options = uniqueOptions(compactMeaning(word.meaning), source.filter(item => item.id !== word.id).map(item => compactMeaning(item.meaning)), `${word.id}-meaning`);
       return {
-        prompt: `在句子中，${word.word} 最接近哪个意思？`,
-        context: word.example,
+        prompt: word.example ? `在句子中，${word.word} 最接近哪个意思？` : `“${word.word}”最接近哪个中文释义？`,
+        context: word.example || `${word.pos || '词汇'}${word.ipa ? ` · ${word.ipa}` : ''}`,
         options: options.map(item => item.text), answer: options.findIndex(item => item.correct),
         explanation: `${word.word} (${word.pos})：${word.meaning}。${word.exampleZh || ''}`
       };
@@ -442,9 +495,10 @@
     const grammar = shuffled(grammarPool, `${date}-${level}-grammar`).slice(0, Math.min(2, grammarPool.length));
     const readingPool = DATA.READINGS.filter(item => item.level === level);
     const reading = shuffled(readingPool, `${date}-${level}-reading`)[0] || DATA.READINGS[0];
-    const words = shuffled(DATA.VOCABULARY.filter(item => item.level === level), `${date}-${level}-pronunciation`).slice(0, 3);
+    const words = shuffled(getVocabularySource(level), `${date}-${level}-pronunciation`).slice(0, 3);
     return Object.keys(TASK_META).map(type => ({
       id: `${date}-${type}`, type, level, ...TASK_META[type],
+      description: type === 'vocabulary' ? `5 题 · ${activeDatasetName()} · 词性与词形辨析` : type === 'pronunciation' ? `3 个目标词 · ${activeDatasetName()} · 跟读自评` : TASK_META[type].description,
       questions: type === 'vocabulary' ? buildVocabQuestions(level, date) : type === 'grammar' ? grammar.map(item => ({
         prompt: item.question, context: `${item.title} · ${item.rule}`, options: item.options, answer: item.answer, explanation: item.explanation
       })) : type === 'reading' ? reading.questions : [],
@@ -496,6 +550,17 @@
 
   function levelInfo(level) { return DATA.LEVELS.find(item => item.id === level) || { id: level, name: level, label: level, description: '' }; }
 
+  function activeDataset() { return state.datasets.find(item => item.id === state.activeDataset) || null; }
+  function activeDatasetName() { const dataset = activeDataset(); return dataset ? dataset.name : '内置核心词汇'; }
+  function getVocabularySource(level) {
+    const dataset = activeDataset();
+    return dataset ? dataset.words : DATA.VOCABULARY.filter(item => item.level === level);
+  }
+  function getVisibleVocabulary() {
+    const dataset = activeDataset();
+    return dataset ? dataset.words : DATA.VOCABULARY;
+  }
+
   function pageHead(eyebrow, title, subtitle, action = '') {
     return `<header class="page-head"><div><span class="eyebrow">${eyebrow}</span><h1>${title}</h1><p>${subtitle}</p></div>${action || `<span class="date-chip">${formatChineseDate(localDate())}</span>`}</header>`;
   }
@@ -510,7 +575,8 @@
     const status = assessmentStatus();
     const adaptive = getAdaptiveStats(today);
     const pLevel = planLevel(today);
-    const mastered = Object.values(state.wordStatus).filter(value => value === 'mastered').length;
+    const vocabulary = getVisibleVocabulary();
+    const mastered = vocabulary.filter(word => state.wordStatus[word.id] === 'mastered').length;
     const totalScore = Object.keys(TASK_META).reduce((sum, type) => {
       const task = record.tasks && record.tasks[type];
       return sum + (validCompletion(task) ? clamp(Number(task.score), 0, 100) : 0);
@@ -527,7 +593,7 @@
       <section class="stat-grid">
         <div class="stat-card"><span class="stat-card-label">${icon('flame')} 连续打卡</span><div class="stat-card-value">${getStreak()} <small>天</small></div></div>
         <div class="stat-card"><span class="stat-card-label">${icon('clock')} 本周学习</span><div class="stat-card-value">${getWeekMinutes()} <small>分钟</small></div></div>
-        <div class="stat-card"><span class="stat-card-label">${icon('book')} 已掌握词</span><div class="stat-card-value">${mastered} <small>/ ${DATA.VOCABULARY.length}</small></div></div>
+        <div class="stat-card"><span class="stat-card-label">${icon('book')} 当前词库已掌握</span><div class="stat-card-value">${mastered} <small>/ ${vocabulary.length}</small></div></div>
         <div class="stat-card"><span class="stat-card-label">${icon('chart')} 今日得分</span><div class="stat-card-value">${done ? dailyScore : '—'} <small>${done ? '分' : '待完成'}</small></div></div>
       </section>
       <div class="section-head"><div><h2>今日任务</h2><p>完成全部 ${tasks.length} 项后自动打卡，无需额外操作。</p></div><span class="level-badge">${state.profile.baseLevel} 基准 · ${pLevel} 任务</span></div>
@@ -541,10 +607,18 @@
 
   function renderVocabulary() {
     const query = vocabFilter.query.trim().toLowerCase();
-    const words = DATA.VOCABULARY.filter(word => (vocabFilter.level === 'all' || word.level === vocabFilter.level) && (!query || `${word.word} ${word.meaning} ${(word.family || []).map(item => item.word).join(' ')}`.toLowerCase().includes(query)));
-    return `${pageHead('WORD FAMILIES', '词汇不是孤岛', '记一个词，也记住它的声音、词性和整个词族。')}
-      <div class="toolbar"><label class="search-box">${icon('search')}<input id="vocab-search" type="search" placeholder="搜索单词、中文或词形…" value="${escapeHTML(vocabFilter.query)}" aria-label="搜索词汇"></label><div class="filter-group" aria-label="按等级筛选">${['all', ...LEVEL_ORDER].map(level => `<button class="filter-button ${vocabFilter.level === level ? 'active' : ''}" data-vocab-level="${level}">${level === 'all' ? '全部' : level}</button>`).join('')}</div></div>
-      ${words.length ? `<section class="vocab-grid">${words.map(word => `<article class="vocab-card"><div class="vocab-card-top"><div><h2 class="vocab-word">${word.word}<span class="vocab-pos">${word.pos}</span></h2><span class="vocab-ipa">${word.ipa || ''}</span></div><button class="icon-button" data-speak="${escapeHTML(word.word)}" aria-label="朗读 ${word.word}">${icon('volume')}</button></div><div class="vocab-meaning">${word.meaning}</div><div class="family-list">${(word.family || []).map(item => `<button class="family-chip" data-speak="${escapeHTML(item.word)}" title="${escapeHTML(item.meaning || item.pos)}">${item.word} · ${item.pos}</button>`).join('')}</div><div class="vocab-footer"><span class="level-badge">${word.level}</span><select class="mastery-select" data-word-status="${word.id}" aria-label="${word.word} 掌握状态"><option value="new" ${!state.wordStatus[word.id] || state.wordStatus[word.id] === 'new' ? 'selected' : ''}>尚未学习</option><option value="learning" ${state.wordStatus[word.id] === 'learning' ? 'selected' : ''}>正在学习</option><option value="mastered" ${state.wordStatus[word.id] === 'mastered' ? 'selected' : ''}>已经掌握</option></select></div></article>`).join('')}</section>` : `<div class="empty-state"><h3>没有找到相关词汇</h3><p>试试其他关键词或等级。</p></div>`}`;
+    const allWords = getVisibleVocabulary();
+    const words = allWords.filter(word => (vocabFilter.level === 'all' || word.level === vocabFilter.level) && (!query || `${word.word} ${word.meaning} ${(word.family || []).map(item => item.word).join(' ')}`.toLowerCase().includes(query)));
+    const visible = words.slice(0, vocabFilter.limit);
+    const dataset = activeDataset();
+    return `${pageHead('WORD FAMILIES', '词汇不是孤岛', '内置核心词汇之外，还可以导入四级词库或自己的 CSV / JSON 单词表。')}
+      <section class="dataset-bar"><div><span class="eyebrow">ACTIVE WORD BANK</span><h2>${escapeHTML(activeDatasetName())}</h2><p>当前词库 ${allWords.length} 词；切换词库会改变每日词汇与发音练习，不影响语法、阅读和阶段评估。</p></div><div class="setting-control"><select class="select" id="active-dataset" aria-label="当前学习词库"><option value="core">内置核心词汇 · ${DATA.VOCABULARY.length} 词</option>${state.datasets.map(item => `<option value="${item.id}" ${state.activeDataset === item.id ? 'selected' : ''}>${escapeHTML(item.name)} · ${item.words.length} 词</option>`).join('')}</select></div></section>
+      <section class="import-bank"><div><h3>导入新的学习词库</h3><p>CET4 内置词库可一键载入；也支持本地 CSV / TSV / JSON，文件只在当前浏览器解析，不会上传。</p></div><div class="data-actions"><button class="button" data-action="load-cet4">${icon('download')} 载入 CET4 词库</button><button class="button button-secondary" data-action="import-vocabulary">${icon('upload')} 导入 CSV / JSON</button></div><small id="dataset-load-status" role="status">CSV 表头支持 word、translation、phonetic、pos、exchange；JSON 为单词对象数组。</small></section>
+      ${state.datasets.length ? `<section class="dataset-manager"><h3>已导入的词库</h3>${state.datasets.map(item => `<div class="dataset-row"><div><strong>${escapeHTML(item.name)}</strong><small>${item.words.length} 词 · ${item.level}${state.activeDataset === item.id ? ' · 当前使用' : ''} · ${escapeHTML(item.source)}</small></div><button class="text-button danger-text" data-delete-dataset="${item.id}">删除</button></div>`).join('')}</section>` : ''}
+      <div class="toolbar"><label class="search-box">${icon('search')}<input id="vocab-search" type="search" placeholder="在当前词库中搜索…" value="${escapeHTML(vocabFilter.query)}" aria-label="搜索词汇"></label><div class="filter-group" aria-label="按等级筛选">${['all', ...LEVEL_ORDER].map(level => `<button class="filter-button ${vocabFilter.level === level ? 'active' : ''}" data-vocab-level="${level}">${level === 'all' ? '全部' : level}</button>`).join('')}</div></div>
+      <p class="result-count">${dataset ? `来自 ${escapeHTML(dataset.name)}，` : ''}找到 ${words.length} 个词条${words.length > visible.length ? `，当前显示前 ${visible.length} 个` : ''}</p>
+      ${visible.length ? `<section class="vocab-grid">${visible.map(word => `<article class="vocab-card"><div class="vocab-card-top"><div><h2 class="vocab-word">${escapeHTML(word.word)}<span class="vocab-pos">${escapeHTML(word.pos)}</span></h2><span class="vocab-ipa">${escapeHTML(word.ipa || '')}</span></div><button class="icon-button" data-speak="${escapeHTML(word.word)}" aria-label="朗读 ${escapeHTML(word.word)}">${icon('volume')}</button></div><div class="vocab-meaning">${escapeHTML(word.meaning).replace(/\n/g, '<br>')}</div>${word.example ? `<p class="vocab-example">${escapeHTML(word.example)}</p>` : ''}<div class="family-list">${(word.family || []).map(item => `<button class="family-chip" data-speak="${escapeHTML(item.word)}" title="${escapeHTML(item.meaning || item.pos)}">${escapeHTML(item.word)} · ${escapeHTML(item.pos)}</button>`).join('')}</div><div class="vocab-footer"><span class="level-badge">${word.level}</span><select class="mastery-select" data-word-status="${word.id}" aria-label="${escapeHTML(word.word)} 掌握状态"><option value="new" ${!state.wordStatus[word.id] || state.wordStatus[word.id] === 'new' ? 'selected' : ''}>尚未学习</option><option value="learning" ${state.wordStatus[word.id] === 'learning' ? 'selected' : ''}>正在学习</option><option value="mastered" ${state.wordStatus[word.id] === 'mastered' ? 'selected' : ''}>已经掌握</option></select></div></article>`).join('')}</section>` : `<div class="empty-state"><h3>没有找到相关词汇</h3><p>试试其他关键词或等级。</p></div>`}
+      ${words.length > visible.length ? `<div class="load-more"><button class="button button-secondary" data-action="more-vocabulary">再显示 ${Math.min(100, words.length - visible.length)} 个</button></div>` : ''}`;
   }
 
   function renderAssessment() {
@@ -750,7 +824,7 @@
   function renderPronunciation() {
     const word = session.task.words[session.index];
     if (!word) return finishTask();
-    document.getElementById('modal-body').innerHTML = `<div class="question-count">${session.index + 1} / ${session.task.words.length} · 先听，再大声跟读 3 遍</div><div class="pronunciation-card"><span class="eyebrow">LISTEN & REPEAT</span><h3 class="pronunciation-word">${word.word}</h3><div class="pronunciation-ipa">${word.ipa || ''} · ${word.pos}</div><div class="stress-tip">重音提示：${word.stress || '注意听示范中的重读音节'}</div><button class="button button-secondary" data-speak="${escapeHTML(word.word)}">${icon('volume')} 播放示范</button><div class="self-rating"><button class="button button-secondary" data-pronunciation="50">还需练习</button><button class="button" data-pronunciation="100">基本读准</button></div></div><div class="explanation">自评只用于记录练习感受，不代表机器评分。建议录音回听，并用词典真人发音核对。</div>`;
+    document.getElementById('modal-body').innerHTML = `<div class="question-count">${session.index + 1} / ${session.task.words.length} · 先听，再大声跟读 3 遍</div><div class="pronunciation-card"><span class="eyebrow">LISTEN & REPEAT</span><h3 class="pronunciation-word">${escapeHTML(word.word)}</h3><div class="pronunciation-ipa">${escapeHTML(word.ipa || '')} · ${escapeHTML(word.pos)}</div><div class="stress-tip">重音提示：${escapeHTML(word.stress || '注意听示范中的重读音节')}</div><button class="button button-secondary" data-speak="${escapeHTML(word.word)}">${icon('volume')} 播放示范</button><div class="self-rating"><button class="button button-secondary" data-pronunciation="50">还需练习</button><button class="button" data-pronunciation="100">基本读准</button></div></div><div class="explanation">自评只用于记录练习感受，不代表机器评分。建议录音回听，并用词典真人发音核对。</div>`;
   }
 
   function ratePronunciation(score) {
@@ -868,6 +942,110 @@
     confirmCallback = null;
   }
 
+  function parseDelimited(text) {
+    const delimiter = text.split(/\r?\n/, 1)[0].includes('\t') ? '\t' : ',';
+    const rows = [];
+    let row = [], field = '', quoted = false;
+    for (let index = 0; index < text.length; index += 1) {
+      const char = text[index];
+      if (char === '"') {
+        if (quoted && text[index + 1] === '"') { field += '"'; index += 1; }
+        else quoted = !quoted;
+      } else if (char === delimiter && !quoted) { row.push(field); field = ''; }
+      else if ((char === '\n' || char === '\r') && !quoted) {
+        if (char === '\r' && text[index + 1] === '\n') index += 1;
+        row.push(field); field = '';
+        if (row.some(cell => cell.trim())) rows.push(row);
+        row = [];
+        if (rows.length >= 6001) break;
+      } else field += char;
+    }
+    if (field || row.length) { row.push(field); if (row.some(cell => cell.trim())) rows.push(row); }
+    return rows;
+  }
+
+  function normalizeImportedWords(items) {
+    const words = [], seen = new Set();
+    items.slice(0, 6000).forEach((raw, index) => {
+      const word = normalizeWordRecord(raw, 'import', index);
+      if (!word) return;
+      const key = word.word.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key); words.push(word);
+    });
+    return words;
+  }
+
+  function parseVocabularyFile(text, filename) {
+    if (filename.toLowerCase().endsWith('.json') || /^[\s]*[[{]/.test(text)) {
+      let parsed;
+      try { parsed = JSON.parse(text); } catch (error) { throw new Error('JSON 格式不正确，请检查逗号、引号和括号。'); }
+      const items = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.words) ? parsed.words : null;
+      if (!items) throw new Error('JSON 顶层需要是数组，或包含 words 数组。');
+      return normalizeImportedWords(items);
+    }
+    const rows = parseDelimited(text.replace(/^\uFEFF/, ''));
+    if (!rows.length) throw new Error('文件中没有可读取的内容。');
+    const aliases = {
+      word: ['word', '单词', '英文', '英语', 'term'],
+      translation: ['translation', 'meaning', 'definition', '中文', '释义', '意思'],
+      phonetic: ['phonetic', 'ipa', '音标'], pos: ['pos', '词性'], exchange: ['exchange', '词形变化', '词形']
+    };
+    const first = rows[0].map(cell => cell.trim().toLowerCase());
+    const hasHeader = first.some(cell => aliases.word.includes(cell));
+    const findColumn = names => first.findIndex(cell => names.includes(cell));
+    const columns = hasHeader ? Object.fromEntries(Object.entries(aliases).map(([key, names]) => [key, findColumn(names)])) : { word: 0, translation: 1, phonetic: 2, pos: 3, exchange: 4 };
+    if (columns.word < 0 || columns.translation < 0) throw new Error('找不到单词或释义列，请使用 word、translation 作为表头。');
+    const items = rows.slice(hasHeader ? 1 : 0).map(row => Object.fromEntries(Object.entries(columns).filter(([, index]) => index >= 0).map(([key, index]) => [key, row[index] || ''])));
+    return normalizeImportedWords(items);
+  }
+
+  function installDataset(dataset) {
+    const words = normalizeImportedWords(dataset.words).map((word, index) => ({ ...word, id: `${dataset.id}-${index}` }));
+    if (words.length < 4) throw new Error('有效词条不足 4 个，请检查单词与释义列。');
+    const previous = { datasets: state.datasets, activeDataset: state.activeDataset };
+    const existing = state.datasets.findIndex(item => item.id === dataset.id);
+    state.datasets = [...state.datasets];
+    if (existing >= 0) state.datasets[existing] = { ...dataset, words };
+    else state.datasets.push({ ...dataset, words });
+    state.activeDataset = dataset.id;
+    vocabFilter.limit = 100;
+    if (!saveState()) { state.datasets = previous.datasets; state.activeDataset = previous.activeDataset; return false; }
+    closeConfirm(); navigate('vocabulary');
+    toast(`已载入 ${words.length} 个词条，明日词汇练习将使用新词库`);
+    return true;
+  }
+
+  async function loadCet4() {
+    const existing = state.datasets.find(item => item.id === 'cet4');
+    if (existing) { state.activeDataset = 'cet4'; saveState(); render(); toast('已切换到 CET4 词库'); return; }
+    const button = document.querySelector('[data-action="load-cet4"]');
+    const status = document.getElementById('dataset-load-status');
+    if (button) button.disabled = true;
+    if (status) status.textContent = '正在载入 CET4 词库，请稍候…';
+    try {
+      const response = await fetch('datasets/cet4.json', { cache: 'force-cache' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (!data || !Array.isArray(data.words)) throw new Error('数据格式错误');
+      const loaded = installDataset({ id: 'cet4', name: data.name || '大学英语四级（CET4）', level: 'B1', source: 'ECDICT · MIT', words: data.words });
+      if (loaded === false && status) status.textContent = '本地存储空间不足，CET4 词库未能保存。';
+    } catch (error) {
+      if (status) status.textContent = 'CET4 词库载入失败，请检查网络后重试。';
+      toast('CET4 词库载入失败，请稍后重试', 'alert');
+    } finally { if (button) button.disabled = false; }
+  }
+
+  async function handleVocabularyImport(file) {
+    if (!file) return;
+    if (file.size > 12 * 1024 * 1024) { toast('文件超过 12MB，请拆分后再导入', 'alert'); return; }
+    try {
+      const words = parseVocabularyFile(await file.text(), file.name);
+      const id = `custom-${Date.now()}`;
+      showConfirm('导入这份词库？', `已识别 ${words.length} 个有效词条。导入后会切换到此词库，只影响当前用户；内置词库与其他用户不受影响。`, () => installDataset({ id, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60), level: 'B1', source: '用户本地导入', words }), `导入 ${words.length} 词`);
+    } catch (error) { toast(error.message || '词库解析失败', 'alert'); }
+  }
+
   function exportData() {
     const payload = JSON.stringify({ ...state, exportedAt: new Date().toISOString(), app: 'StepUp English' }, null, 2);
     const blob = new Blob([payload], { type: 'application/json' });
@@ -913,6 +1091,17 @@
     if (userAction && userAction.dataset.action === 'switch-user') { openUserGate(); return; }
     if (userAction && userAction.dataset.action === 'cancel-switch') { closeUserGate(); return; }
     if (!activeUser || !state) return;
+    const deleteDataset = event.target.closest('[data-delete-dataset]');
+    if (deleteDataset) {
+      const dataset = state.datasets.find(item => item.id === deleteDataset.dataset.deleteDataset);
+      if (dataset) showConfirm('删除这套词库？', `将从当前用户删除「${dataset.name}」及其掌握状态，其他用户不受影响。此操作无法撤销。`, () => {
+        state.datasets = state.datasets.filter(item => item.id !== dataset.id);
+        if (state.activeDataset === dataset.id) state.activeDataset = 'core';
+        Object.keys(state.wordStatus).filter(key => key.startsWith(`${dataset.id}-`)).forEach(key => delete state.wordStatus[key]);
+        saveState(); closeConfirm(); render(); toast('词库已删除');
+      }, '删除词库');
+      return;
+    }
     const viewButton = event.target.closest('[data-view]');
     if (viewButton) { closeModal(); navigate(viewButton.dataset.view); return; }
     const taskButton = event.target.closest('[data-task]');
@@ -924,7 +1113,7 @@
     const pronunciation = event.target.closest('[data-pronunciation]');
     if (pronunciation) { ratePronunciation(Number(pronunciation.dataset.pronunciation)); return; }
     const vocabLevel = event.target.closest('[data-vocab-level]');
-    if (vocabLevel) { vocabFilter.level = vocabLevel.dataset.vocabLevel; render(); return; }
+    if (vocabLevel) { vocabFilter.level = vocabLevel.dataset.vocabLevel; vocabFilter.limit = 100; render(); return; }
     const reviewCount = event.target.closest('[data-review-count]');
     if (reviewCount) { startReview(reviewCount.dataset.reviewCount); return; }
     const filter = event.target.closest('[data-mistake-filter]');
@@ -964,12 +1153,20 @@
     if (action === 'review-again') { closeModal(); startReview(5); }
     if (action === 'save-journal') { saveJournal(); toast('日记草稿已保存'); }
     if (action === 'finish-journal') finishTask();
+    if (action === 'load-cet4') loadCet4();
+    if (action === 'import-vocabulary') document.getElementById('vocabulary-import-file').click();
+    if (action === 'more-vocabulary') { vocabFilter.limit += 100; render(); }
     if (action === 'export') exportData();
     if (action === 'import') document.getElementById('import-file').click();
     if (action === 'reset') showConfirm('清除当前用户的学习记录？', `此操作无法撤销。用户「${activeUser.name}」的打卡、评估、错题、日记和词汇状态都会被清除，其他用户不受影响。建议先导出备份。`, () => { state = defaultState(); saveState(); closeConfirm(); navigate('today'); toast('当前用户已重新开始'); }, '清除当前用户');
   }
 
   function handleChange(event) {
+    if (event.target.id === 'active-dataset') {
+      state.activeDataset = event.target.value === 'core' || state.datasets.some(item => item.id === event.target.value) ? event.target.value : 'core';
+      vocabFilter.limit = 100; vocabFilter.level = 'all';
+      saveState(); render(); toast(`每日词汇与发音已切换到「${activeDatasetName()}」`);
+    }
     if (event.target.matches('[data-word-status]')) {
       const id = event.target.dataset.wordStatus;
       const value = event.target.value;
@@ -989,7 +1186,7 @@
     document.addEventListener('click', handleClick);
     document.addEventListener('change', handleChange);
     document.addEventListener('input', event => {
-      if (event.target.id === 'vocab-search') { vocabFilter.query = event.target.value; render(); const input = document.getElementById('vocab-search'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+      if (event.target.id === 'vocab-search') { vocabFilter.query = event.target.value; vocabFilter.limit = 100; render(); const input = document.getElementById('vocab-search'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
       if (event.target.id === 'journal-text') updateJournalProgress(event.target.value);
     });
     document.getElementById('user-form').addEventListener('submit', event => {
@@ -1005,6 +1202,7 @@
     document.getElementById('confirm-cancel').addEventListener('click', closeConfirm);
     document.getElementById('confirm-ok').addEventListener('click', () => { if (confirmCallback) confirmCallback(); });
     document.getElementById('import-file').addEventListener('change', event => { handleImport(event.target.files[0]); event.target.value = ''; });
+    document.getElementById('vocabulary-import-file').addEventListener('change', event => { handleVocabularyImport(event.target.files[0]); event.target.value = ''; });
     document.getElementById('task-modal').addEventListener('click', event => { if (event.target.id === 'task-modal') closeModal(); });
     document.getElementById('confirm-modal').addEventListener('click', event => { if (event.target.id === 'confirm-modal') closeConfirm(); });
     document.addEventListener('keydown', event => {

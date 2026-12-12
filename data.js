@@ -136,6 +136,7 @@ window.EnglishData = {
     { name: "British Council LearnEnglish — Grammar", url: "https://learnenglish.britishcouncil.org/grammar", usage: "用于人工参考常见语法主题及难度顺序；未复制其文章、讲解或练习。" },
     { name: "VOA Learning English", url: "https://learningenglish.voanews.com/", usage: "作为分级学习主题和日常英语风格的参考入口；站内阅读、译文和题目均原创，不使用 VOA 正文或音频。" },
     { name: "Project Gutenberg", url: "https://www.gutenberg.org/", usage: "仅作为可合法延伸阅读公共领域作品的真实入口；本站未收录其书籍文本，后续使用也须逐本核对所在地区版权状态和许可。" },
-    { name: "MDN Web Docs — SpeechSynthesis", url: "https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis", usage: "说明浏览器语音合成的能力边界。发音由用户设备与浏览器可用声音生成，不保证真人录音、统一口音或每次输出一致。" }
+    { name: "MDN Web Docs — SpeechSynthesis", url: "https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis", usage: "说明浏览器语音合成的能力边界。发音由用户设备与浏览器可用声音生成，不保证真人录音、统一口音或每次输出一致。" },
+    { name: "ECDICT — 开源英汉词典数据库", url: "https://github.com/skywind3000/ECDICT", usage: "CET4 内置扩展词库使用其 MIT 许可数据，筛选四级标签词条；词形变化用于生成词族练习。网站不收录其例句或商业词典版权内容。" }
   ]
 };
