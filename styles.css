@@ -161,24 +161,19 @@ svg { display: block; width: 20px; height: 20px; }
 .vocab-pos { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .vocab-ipa { color: var(--muted); font-size: 13px; }
 .vocab-meaning { margin: 12px 0; font-weight: 650; overflow-wrap: anywhere; white-space: normal; }
-.dataset-bar { background: var(--ink); color: var(--white); border-radius: var(--radius-md); padding: 24px; display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; }
-.dataset-bar .eyebrow { color: var(--lime); }
-.dataset-bar h2 { margin-bottom: 7px; }
-.dataset-bar p { color: #c2cbbb; font-size: .85rem; }
-.dataset-bar .select { background: #364430; color: var(--white); border-color: #687660; min-width: 220px; max-width: 340px; }
-.import-bank { background: var(--lime-light); border: 1px solid #cfdea3; border-radius: var(--radius-md); padding: 22px 24px; margin-bottom: 22px; }
-.import-bank h3 { margin-bottom: 6px; }
-.import-bank p { font-size: .85rem; color: var(--ink-soft); margin-bottom: 16px; }
-.import-bank .data-actions { margin: 0 0 10px; }
-.import-bank small { color: var(--muted); }
-.dataset-manager { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px 22px; margin-bottom: 22px; }
+.dataset-bar { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px 22px; display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; }
+.dataset-bar .eyebrow { color: var(--green); }
+.dataset-bar h2 { margin-bottom: 4px; font-size: 1.15rem; }
+.dataset-bar p { color: var(--muted); font-size: .82rem; }
+.dataset-bar .select { min-width: 220px; max-width: 340px; }
+.dataset-manager { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px 22px; margin-bottom: 22px; }
 .dataset-manager h3 { font-size: .85rem; margin-bottom: 10px; }
 .dataset-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; border-top: 1px solid var(--line); }
 .dataset-row small { display: block; color: var(--muted); margin-top: 4px; }
 .result-count { color: var(--muted); font-size: .8rem; margin: -8px 0 16px; }
 .vocab-example { font-size: .78rem; line-height: 1.5; color: var(--muted); margin: -10px 0 16px; }
 .load-more { display: flex; justify-content: center; margin-top: 26px; }
-@media (max-width: 700px) { .dataset-bar { flex-direction: column; align-items: stretch; } .dataset-bar .select { max-width: none; width: 100%; } .import-bank .data-actions { flex-direction: column; } .import-bank .button { width: 100%; } }
+@media (max-width: 700px) { .dataset-bar { flex-direction: column; align-items: stretch; } .dataset-bar .select { max-width: none; width: 100%; } }
 .family-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .family-chip { padding: 3px 8px; border-radius: 7px; background: var(--surface-soft); font-size: 11px; color: #53665e; }
 .vocab-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }

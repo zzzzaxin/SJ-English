@@ -1,4 +1,6 @@
-/* Dataset import E2E. Run with Node 22+; uses local Edge and no npm dependencies. */
+/* Dataset E2E. Run with Node 22+; uses local Edge and no npm dependencies.
+   Verifies the bundled word bank (datasets/*.json) auto-loads into the
+   "当前学习词库" dropdown and switching changes daily vocab + pronunciation. */
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -22,8 +24,7 @@ function send(method,params={}) { return new Promise((resolve,reject) => { const
 async function evaluate(expression) { const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true}); if(result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text); return result.result.value; }
 async function waitFor(check, timeout=12000) { const start=Date.now(); while(Date.now()-start<timeout) { if(await check()) return; await sleep(80); } throw new Error('Browser state timeout'); }
 async function click(selector) { assert.equal(await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return false;e.click();return true})()`),true,`Missing ${selector}`); await sleep(80); }
-async function select(selector,value) { await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}))})()`); await sleep(100); }
-async function upload(csv,name) { await evaluate(`(()=>{const f=new File([${JSON.stringify(csv)}],${JSON.stringify(name)},{type:'text/csv'});const d=new DataTransfer();d.items.add(f);const e=document.getElementById('vocabulary-import-file');e.files=d.files;e.dispatchEvent(new Event('change',{bubbles:true}))})()`); await waitFor(()=>evaluate('!document.getElementById("confirm-modal").hidden')); }
+async function select(selector,value) { await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}))})()`); await sleep(120); }
 async function run() {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const webPort=server.address().port;
@@ -40,30 +41,26 @@ async function run() {
   await click('#user-form button[type="submit"]');
   await waitFor(()=>evaluate('document.querySelectorAll(".task-card").length===5'));
   await click('[data-view="vocabulary"]');
-  await click('[data-action="load-cet4"]');
-  await waitFor(()=>evaluate(`StepUp._getState().activeDataset==='cet4'`));
-  const info=await evaluate(`({count:StepUp._getState().datasets[0].words.length,cards:document.querySelectorAll('.vocab-card').length,vocab:StepUp._generateDailyTasks().find(t=>t.type==='vocabulary').questions.map(q=>q.options.length),pron:StepUp._generateDailyTasks().find(t=>t.type==='pronunciation').words.map(w=>w.id)})`);
-  assert.ok(info.count>3000); assert.equal(info.cards,100); assert.ok(info.vocab.every(n=>n===4)); assert.ok(info.pron.every(id=>id.startsWith('cet4-')));
+  // Bundled CET4 is auto-loaded and appears as a "bundled:cet4" option.
+  await waitFor(()=>evaluate(`Array.from(document.querySelectorAll('#active-dataset option')).some(o=>o.value==='bundled:cet4')`));
+  await waitFor(()=>evaluate(`StepUp._getState().datasets.some(d=>d.id==='cet4')`));
+  const cet4Count=await evaluate(`StepUp._getState().datasets.find(d=>d.id==='cet4').words.length`);
+  assert.ok(cet4Count>3000, 'bundled CET4 auto-loaded with 3000+ words');
+  await select('#active-dataset','bundled:cet4');
+  assert.equal(await evaluate('StepUp._getState().library'),'cet4');
+  const info=await evaluate(`({cards:document.querySelectorAll('.vocab-card').length,vocab:StepUp._generateDailyTasks().find(t=>t.type==='vocabulary').questions.map(q=>q.options.length),pron:StepUp._generateDailyTasks().find(t=>t.type==='pronunciation').words.map(w=>w.id)})`);
+  assert.equal(info.cards,100); assert.ok(info.vocab.every(n=>n===4)); assert.ok(info.pron.every(id=>id.startsWith('cet4-')));
   await evaluate(`(()=>{const e=document.getElementById('vocab-search');e.value='abandon';e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   assert.match(await evaluate('document.getElementById("main-content").innerText'),/abandon/);
   const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true}); fs.writeFileSync(path.join(root,'preview-datasets.png'),Buffer.from(shot.data,'base64'));
   await evaluate(`(()=>{const e=document.getElementById('vocab-search');e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
-  await upload('word,translation,phonetic,pos,exchange\nalpha,"测试, 第一义",al-fa,noun,s:alphas\nbeta,第二义,,verb,p:betaed/d:betaed/i:betaing\ngamma,第三义,,noun,\ndelta,第四义,,noun,\n"<img onerror=alert(1)>","<b>安全释义</b>",,noun,','demo.csv');
-  await click('#confirm-ok');
-  await waitFor(()=>evaluate(`StepUp._getState().activeDataset.startsWith('custom-')`));
-  assert.equal(await evaluate('StepUp._getState().datasets.find(d=>d.id.startsWith("custom-")).words.length'),5);
-  assert.equal(await evaluate('document.querySelectorAll("img[onerror]").length'),0,'Imported HTML must be escaped');
-  assert.ok(await evaluate(`StepUp._generateDailyTasks().find(t=>t.type==='vocabulary').questions.every(q=>q.options.length===4&&q.options[q.answer])`));
-  await send('Page.reload'); await waitFor(()=>evaluate(`window.StepUp && StepUp._getState().activeDataset.startsWith('custom-')`));
+  // Persistence: choice survives reload.
+  await send('Page.reload'); await waitFor(()=>evaluate(`window.StepUp && StepUp._getState().library==='cet4'`));
+  // Switch back to core.
   await select('#active-dataset','core');
+  assert.equal(await evaluate('StepUp._getState().library'),'core');
   assert.equal(await evaluate('StepUp._getState().activeDataset'),'core');
-  await select('#active-dataset','cet4');
-  const customId=await evaluate(`StepUp._getState().datasets.find(d=>d.id.startsWith('custom-')).id`);
-  await evaluate(`(()=>{const s=StepUp._getState();s.wordStatus[${JSON.stringify(customId)}+'-0']='mastered';StepUp._setState(s)})()`);
-  await click(`[data-delete-dataset="${customId}"]`); await click('#confirm-ok');
-  assert.equal(await evaluate(`StepUp._getState().datasets.some(d=>d.id===${JSON.stringify(customId)})`),false);
-  assert.equal(await evaluate(`Object.keys(StepUp._getState().wordStatus).some(k=>k.startsWith(${JSON.stringify(customId+'-')}))`),false);
   assert.deepEqual(errors,[],'No browser runtime exceptions');
-  console.log(`PASS: CET4 ${info.count} words, 100-word pagination, daily tasks, CSV quotes/HTML escaping, persistence, switching and deletion.`);
+  console.log(`PASS: bundled CET4 ${cet4Count} words auto-loaded, dropdown switch, daily tasks, persistence.`);
 }
 run().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{if(ws)ws.close();browser.kill();server.close();await sleep(300);try{fs.rmSync(profile,{recursive:true,force:true});}catch{}});

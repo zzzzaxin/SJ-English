@@ -73,6 +73,12 @@
   function levelAt(index) { return LEVEL_ORDER[clamp(index, 0, LEVEL_ORDER.length - 1)]; }
   function levelIndex(level) { return Math.max(0, LEVEL_ORDER.indexOf(level)); }
 
+  // 站点内置词库：放进 datasets/*.json 并在此登记即可，无需在界面上导入。
+  // 用户在「当前学习词库」下拉里会直接看到它们。
+  const BUNDLED_DATASETS = [
+    { id: 'cet4', file: 'datasets/cet4.json' }
+  ];
+
   function defaultState() {
     return {
       version: 1,
@@ -83,7 +89,8 @@
       journals: {},
       mistakes: [],
       datasets: [],
-      activeDataset: 'core'
+      activeDataset: 'core',
+      library: 'core'
     };
   }
 
@@ -219,7 +226,8 @@
         lastAssessmentDate: safeDate(profile.lastAssessmentDate)
       },
       records, assessments, wordStatus, journals, mistakes, datasets,
-      activeDataset: datasets.some(item => item.id === raw.activeDataset) ? raw.activeDataset : 'core'
+      activeDataset: datasets.some(item => item.id === raw.activeDataset) ? raw.activeDataset : 'core',
+      library: (raw.library === 'core' || BUNDLED_DATASETS.some(item => item.id === raw.library)) ? raw.library : 'core'
     };
   }
 
@@ -349,6 +357,7 @@
     history.replaceState(null, '', '#today');
     closeUserGate();
     render();
+    loadBundledDatasets();
     toast(isNew ? `${legacyRaw !== null ? '已继承原有学习记录，' : '已创建新档案，'}欢迎，${user.name}` : `已加载 ${user.name} 的学习记录`);
   }
 
@@ -550,7 +559,12 @@
 
   function levelInfo(level) { return DATA.LEVELS.find(item => item.id === level) || { id: level, name: level, label: level, description: '' }; }
 
-  function activeDataset() { return state.datasets.find(item => item.id === state.activeDataset) || null; }
+  function bundledDataset(id) { return state.datasets.find(item => item.id === id) || null; }
+  // 当前实际生效的词库：优先用户自定义导入（activeDataset），否则用内置词库（library）。
+  function activeDataset() {
+    const custom = state.datasets.find(item => item.id === state.activeDataset);
+    return custom || bundledDataset(state.library) || null;
+  }
   function activeDatasetName() { const dataset = activeDataset(); return dataset ? dataset.name : '内置核心词汇'; }
   function getVocabularySource(level) {
     const dataset = activeDataset();
@@ -611,10 +625,9 @@
     const words = allWords.filter(word => (vocabFilter.level === 'all' || word.level === vocabFilter.level) && (!query || `${word.word} ${word.meaning} ${(word.family || []).map(item => item.word).join(' ')}`.toLowerCase().includes(query)));
     const visible = words.slice(0, vocabFilter.limit);
     const dataset = activeDataset();
-    return `${pageHead('WORD FAMILIES', '词汇不是孤岛', '内置核心词汇之外，还可以导入四级词库或自己的 CSV / JSON 单词表。')}
-      <section class="dataset-bar"><div><span class="eyebrow">ACTIVE WORD BANK</span><h2>${escapeHTML(activeDatasetName())}</h2><p>当前词库 ${allWords.length} 词；切换词库会改变每日词汇与发音练习，不影响语法、阅读和阶段评估。</p></div><div class="setting-control"><select class="select" id="active-dataset" aria-label="当前学习词库"><option value="core">内置核心词汇 · ${DATA.VOCABULARY.length} 词</option>${state.datasets.map(item => `<option value="${item.id}" ${state.activeDataset === item.id ? 'selected' : ''}>${escapeHTML(item.name)} · ${item.words.length} 词</option>`).join('')}</select></div></section>
-      <section class="import-bank"><div><h3>导入新的学习词库</h3><p>CET4 内置词库可一键载入；也支持本地 CSV / TSV / JSON，文件只在当前浏览器解析，不会上传。</p></div><div class="data-actions"><button class="button" data-action="load-cet4">${icon('download')} 载入 CET4 词库</button><button class="button button-secondary" data-action="import-vocabulary">${icon('upload')} 导入 CSV / JSON</button></div><small id="dataset-load-status" role="status">CSV 表头支持 word、translation、phonetic、pos、exchange；JSON 为单词对象数组。</small></section>
-      ${state.datasets.length ? `<section class="dataset-manager"><h3>已导入的词库</h3>${state.datasets.map(item => `<div class="dataset-row"><div><strong>${escapeHTML(item.name)}</strong><small>${item.words.length} 词 · ${item.level}${state.activeDataset === item.id ? ' · 当前使用' : ''} · ${escapeHTML(item.source)}</small></div><button class="text-button danger-text" data-delete-dataset="${item.id}">删除</button></div>`).join('')}</section>` : ''}
+    return `${pageHead('WORD FAMILIES', '词汇不是孤岛', '内置核心词汇之外，还可以切换站点内置词库或你自己的 CSV / JSON 单词表。')}
+      <section class="dataset-bar"><div><span class="eyebrow">ACTIVE WORD BANK</span><h2>${escapeHTML(activeDatasetName())}</h2><p>当前词库 ${allWords.length} 词；切换词库会改变每日词汇与发音练习，不影响语法、阅读和阶段评估。</p></div><div class="setting-control"><select class="select" id="active-dataset" aria-label="当前学习词库"><option value="core" ${state.activeDataset === 'core' && state.library === 'core' ? 'selected' : ''}>内置核心词汇 · ${DATA.VOCABULARY.length} 词</option>${BUNDLED_DATASETS.map(meta => bundledDataset(meta.id)).filter(Boolean).map(item => `<option value="bundled:${item.id}" ${state.activeDataset === 'core' && state.library === item.id ? 'selected' : ''}>${escapeHTML(item.name)} · ${item.words.length} 词</option>`).join('')}${state.datasets.filter(item => !BUNDLED_DATASETS.some(meta => meta.id === item.id)).map(item => `<option value="${item.id}" ${state.activeDataset === item.id ? 'selected' : ''}>${escapeHTML(item.name)} · ${item.words.length} 词</option>`).join('')}</select></div></section>
+      ${state.datasets.some(item => !BUNDLED_DATASETS.some(meta => meta.id === item.id)) ? `<section class="dataset-manager"><h3>已导入的词库</h3>${state.datasets.filter(item => !BUNDLED_DATASETS.some(meta => meta.id === item.id)).map(item => `<div class="dataset-row"><div><strong>${escapeHTML(item.name)}</strong><small>${item.words.length} 词 · ${item.level}${state.activeDataset === item.id ? ' · 当前使用' : ''} · ${escapeHTML(item.source)}</small></div><button class="text-button danger-text" data-delete-dataset="${item.id}">删除</button></div>`).join('')}</section>` : ''}
       <div class="toolbar"><label class="search-box">${icon('search')}<input id="vocab-search" type="search" placeholder="在当前词库中搜索…" value="${escapeHTML(vocabFilter.query)}" aria-label="搜索词汇"></label><div class="filter-group" aria-label="按等级筛选">${['all', ...LEVEL_ORDER].map(level => `<button class="filter-button ${vocabFilter.level === level ? 'active' : ''}" data-vocab-level="${level}">${level === 'all' ? '全部' : level}</button>`).join('')}</div></div>
       <p class="result-count">${dataset ? `来自 ${escapeHTML(dataset.name)}，` : ''}找到 ${words.length} 个词条${words.length > visible.length ? `，当前显示前 ${visible.length} 个` : ''}</p>
       ${visible.length ? `<section class="vocab-grid">${visible.map(word => `<article class="vocab-card"><div class="vocab-card-top"><div><h2 class="vocab-word">${escapeHTML(word.word)}<span class="vocab-pos">${escapeHTML(word.pos)}</span></h2><span class="vocab-ipa">${escapeHTML(word.ipa || '')}</span></div><button class="icon-button" data-speak="${escapeHTML(word.word)}" aria-label="朗读 ${escapeHTML(word.word)}">${icon('volume')}</button></div><div class="vocab-meaning">${escapeHTML(word.meaning).replace(/\n/g, '<br>')}</div>${word.example ? `<p class="vocab-example">${escapeHTML(word.example)}</p>` : ''}<div class="family-list">${(word.family || []).map(item => `<button class="family-chip" data-speak="${escapeHTML(item.word)}" title="${escapeHTML(item.meaning || item.pos)}">${escapeHTML(item.word)} · ${escapeHTML(item.pos)}</button>`).join('')}</div><div class="vocab-footer"><span class="level-badge">${word.level}</span><select class="mastery-select" data-word-status="${word.id}" aria-label="${escapeHTML(word.word)} 掌握状态"><option value="new" ${!state.wordStatus[word.id] || state.wordStatus[word.id] === 'new' ? 'selected' : ''}>尚未学习</option><option value="learning" ${state.wordStatus[word.id] === 'learning' ? 'selected' : ''}>正在学习</option><option value="mastered" ${state.wordStatus[word.id] === 'mastered' ? 'selected' : ''}>已经掌握</option></select></div></article>`).join('')}</section>` : `<div class="empty-state"><h3>没有找到相关词汇</h3><p>试试其他关键词或等级。</p></div>`}
@@ -976,74 +989,31 @@
     return words;
   }
 
-  function parseVocabularyFile(text, filename) {
-    if (filename.toLowerCase().endsWith('.json') || /^[\s]*[[{]/.test(text)) {
-      let parsed;
-      try { parsed = JSON.parse(text); } catch (error) { throw new Error('JSON 格式不正确，请检查逗号、引号和括号。'); }
-      const items = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.words) ? parsed.words : null;
-      if (!items) throw new Error('JSON 顶层需要是数组，或包含 words 数组。');
-      return normalizeImportedWords(items);
-    }
-    const rows = parseDelimited(text.replace(/^\uFEFF/, ''));
-    if (!rows.length) throw new Error('文件中没有可读取的内容。');
-    const aliases = {
-      word: ['word', '单词', '英文', '英语', 'term'],
-      translation: ['translation', 'meaning', 'definition', '中文', '释义', '意思'],
-      phonetic: ['phonetic', 'ipa', '音标'], pos: ['pos', '词性'], exchange: ['exchange', '词形变化', '词形']
-    };
-    const first = rows[0].map(cell => cell.trim().toLowerCase());
-    const hasHeader = first.some(cell => aliases.word.includes(cell));
-    const findColumn = names => first.findIndex(cell => names.includes(cell));
-    const columns = hasHeader ? Object.fromEntries(Object.entries(aliases).map(([key, names]) => [key, findColumn(names)])) : { word: 0, translation: 1, phonetic: 2, pos: 3, exchange: 4 };
-    if (columns.word < 0 || columns.translation < 0) throw new Error('找不到单词或释义列，请使用 word、translation 作为表头。');
-    const items = rows.slice(hasHeader ? 1 : 0).map(row => Object.fromEntries(Object.entries(columns).filter(([, index]) => index >= 0).map(([key, index]) => [key, row[index] || ''])));
-    return normalizeImportedWords(items);
-  }
 
-  function installDataset(dataset) {
-    const words = normalizeImportedWords(dataset.words).map((word, index) => ({ ...word, id: `${dataset.id}-${index}` }));
-    if (words.length < 4) throw new Error('有效词条不足 4 个，请检查单词与释义列。');
-    const previous = { datasets: state.datasets, activeDataset: state.activeDataset };
-    const existing = state.datasets.findIndex(item => item.id === dataset.id);
-    state.datasets = [...state.datasets];
-    if (existing >= 0) state.datasets[existing] = { ...dataset, words };
-    else state.datasets.push({ ...dataset, words });
-    state.activeDataset = dataset.id;
-    vocabFilter.limit = 100;
-    if (!saveState()) { state.datasets = previous.datasets; state.activeDataset = previous.activeDataset; return false; }
-    closeConfirm(); navigate('vocabulary');
-    toast(`已载入 ${words.length} 个词条，明日词汇练习将使用新词库`);
-    return true;
-  }
-
-  async function loadCet4() {
-    const existing = state.datasets.find(item => item.id === 'cet4');
-    if (existing) { state.activeDataset = 'cet4'; saveState(); render(); toast('已切换到 CET4 词库'); return; }
-    const button = document.querySelector('[data-action="load-cet4"]');
-    const status = document.getElementById('dataset-load-status');
-    if (button) button.disabled = true;
-    if (status) status.textContent = '正在载入 CET4 词库，请稍候…';
-    try {
-      const response = await fetch('datasets/cet4.json', { cache: 'force-cache' });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
-      if (!data || !Array.isArray(data.words)) throw new Error('数据格式错误');
-      const loaded = installDataset({ id: 'cet4', name: data.name || '大学英语四级（CET4）', level: 'B1', source: 'ECDICT · MIT', words: data.words });
-      if (loaded === false && status) status.textContent = '本地存储空间不足，CET4 词库未能保存。';
-    } catch (error) {
-      if (status) status.textContent = 'CET4 词库载入失败，请检查网络后重试。';
-      toast('CET4 词库载入失败，请稍后重试', 'alert');
-    } finally { if (button) button.disabled = false; }
-  }
-
-  async function handleVocabularyImport(file) {
-    if (!file) return;
-    if (file.size > 12 * 1024 * 1024) { toast('文件超过 12MB，请拆分后再导入', 'alert'); return; }
-    try {
-      const words = parseVocabularyFile(await file.text(), file.name);
-      const id = `custom-${Date.now()}`;
-      showConfirm('导入这份词库？', `已识别 ${words.length} 个有效词条。导入后会切换到此词库，只影响当前用户；内置词库与其他用户不受影响。`, () => installDataset({ id, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60), level: 'B1', source: '用户本地导入', words }), `导入 ${words.length} 词`);
-    } catch (error) { toast(error.message || '词库解析失败', 'alert'); }
+  // 从 datasets/*.json 预加载站点内置词库，存进 state.datasets（不覆盖用户自定义词库）。
+  function loadBundledDatasets() {
+    if (!BUNDLED_DATASETS.length) return;
+    Promise.all(BUNDLED_DATASETS.map(meta => fetch(meta.file, { cache: 'force-cache' })
+      .then(response => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json(); })
+      .then(data => ({ meta, data }))
+      .catch(error => { console.warn(`内置词库 ${meta.file} 载入失败：`, error); return null; })))
+      .then(results => {
+        if (!state) return; // 用户尚未选择，等登录后再写入
+        let added = 0;
+        results.forEach(entry => {
+          if (!entry || !entry.data || !Array.isArray(entry.data.words)) return;
+          const hasCustom = state.datasets.some(item => item.id === entry.meta.id && item.source === '用户本地导入');
+          if (hasCustom) return;
+          const words = normalizeImportedWords(entry.data.words).map((word, index) => ({ ...word, id: `${entry.meta.id}-${index}` }));
+          if (words.length < 4) return;
+          const record = { id: entry.meta.id, name: entry.data.name || '站点内置词库', level: entry.data.level || 'B1', source: entry.data.source || '站内词库', words };
+          const existing = state.datasets.findIndex(item => item.id === entry.meta.id);
+          state.datasets = [...state.datasets];
+          if (existing >= 0) state.datasets[existing] = record; else state.datasets.push(record);
+          added += 1;
+        });
+        if (added) { saveState(); render(); }
+      });
   }
 
   function exportData() {
@@ -1153,8 +1123,6 @@
     if (action === 'review-again') { closeModal(); startReview(5); }
     if (action === 'save-journal') { saveJournal(); toast('日记草稿已保存'); }
     if (action === 'finish-journal') finishTask();
-    if (action === 'load-cet4') loadCet4();
-    if (action === 'import-vocabulary') document.getElementById('vocabulary-import-file').click();
     if (action === 'more-vocabulary') { vocabFilter.limit += 100; render(); }
     if (action === 'export') exportData();
     if (action === 'import') document.getElementById('import-file').click();
@@ -1163,7 +1131,16 @@
 
   function handleChange(event) {
     if (event.target.id === 'active-dataset') {
-      state.activeDataset = event.target.value === 'core' || state.datasets.some(item => item.id === event.target.value) ? event.target.value : 'core';
+      const value = event.target.value;
+      if (value.startsWith('bundled:')) {
+        state.library = value.slice(8);
+        state.activeDataset = 'core';
+      } else if (value === 'core') {
+        state.library = 'core';
+        state.activeDataset = 'core';
+      } else {
+        state.activeDataset = state.datasets.some(item => item.id === value) ? value : 'core';
+      }
       vocabFilter.limit = 100; vocabFilter.level = 'all';
       saveState(); render(); toast(`每日词汇与发音已切换到「${activeDatasetName()}」`);
     }
@@ -1202,7 +1179,6 @@
     document.getElementById('confirm-cancel').addEventListener('click', closeConfirm);
     document.getElementById('confirm-ok').addEventListener('click', () => { if (confirmCallback) confirmCallback(); });
     document.getElementById('import-file').addEventListener('change', event => { handleImport(event.target.files[0]); event.target.value = ''; });
-    document.getElementById('vocabulary-import-file').addEventListener('change', event => { handleVocabularyImport(event.target.files[0]); event.target.value = ''; });
     document.getElementById('task-modal').addEventListener('click', event => { if (event.target.id === 'task-modal') closeModal(); });
     document.getElementById('confirm-modal').addEventListener('click', event => { if (event.target.id === 'confirm-modal') closeConfirm(); });
     document.addEventListener('keydown', event => {
@@ -1226,6 +1202,7 @@
     currentView = location.hash.slice(1) || 'today';
     bindEvents();
     render();
+    loadBundledDatasets();
   }
 
   window.StepUp = {
